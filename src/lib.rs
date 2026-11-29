@@ -4,6 +4,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{ffi::c_void, panic::catch_unwind, ptr, slice};
 
+pub mod producer;
+
 const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 const INVALID: i32 = 1;
 const UNAVAILABLE: i32 = 2;
