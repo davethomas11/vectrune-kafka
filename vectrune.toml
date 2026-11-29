@@ -1,0 +1,10 @@
+version = 1
+
+[package]
+name = "vectrune-kafka"
+version = "0.1.0"
+description = "Non-operational Kafka connector ABI prototype"
+license = "MIT"
+repository = "https://github.com/davethomas11/vectrune-kafka"
+readme = "README.md"
+keywords = ["kafka", "prototype"]
