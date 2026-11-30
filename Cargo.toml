@@ -3,7 +3,7 @@ name = "vectrune_kafka"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Experimental, non-operational Kafka connector prototype for Vectrune"
+description = "Experimental plaintext Kafka connector for Vectrune"
 license = "MIT"
 
 [lib]

@@ -1,0 +1,27 @@
+import "pkg:kafka"
+
+@App
+name = Orders consumer
+type = REST
+host = 127.0.0.1
+port = 3001
+
+@KafkaConsumer/orders
+security = plaintext
+bootstrap_servers = "127.0.0.1:19092"
+topic = "orders"
+group_id = "orders-api"
+offset_reset = earliest
+receiver = handleOrder
+
+@Schema/Order
+id = number
+name = string
+
+@BackgroundJob/handleOrder
+mode = receiver
+onreceive(record):
+    if record.payload == null:
+        respond 204 "Ignored tombstone"
+    verify record.payload as Order into order
+    log "Processed order {order.id} at {record.partition}/{record.offset}"

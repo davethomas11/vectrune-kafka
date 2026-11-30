@@ -1,4 +1,4 @@
-//! Experimental Rust-only plaintext producer; not connected to the native ABI.
+//! Experimental plaintext producer used by the native ABI.
 
 use rdkafka::{
     client::ClientContext,
@@ -68,12 +68,7 @@ impl PlaintextProducer {
     /// `delivery_timeout_ms` is the librdkafka message timeout, 1000–60000 ms.
     /// Creating a producer does not establish that a broker is reachable.
     pub fn new(bootstrap_servers: &str, delivery_timeout_ms: u32) -> Result<Self, SendError> {
-        if bootstrap_servers.is_empty()
-            || bootstrap_servers.len() > 4096
-            || bootstrap_servers
-                .bytes()
-                .any(|c| c.is_ascii_whitespace() || c.is_ascii_control() || c == b'@')
-            || bootstrap_servers.split(',').any(str::is_empty)
+        if !crate::valid_bootstrap(bootstrap_servers)
             || !(1000..=60_000).contains(&delivery_timeout_ms)
         {
             return Err(SendError::InvalidInput);
@@ -106,13 +101,7 @@ impl PlaintextProducer {
         if self.stopped {
             return Err(SendError::ProducerUnavailable);
         }
-        if topic.is_empty()
-            || topic.len() > 249
-            || topic == "."
-            || topic == ".."
-            || !topic
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+        if !crate::valid_topic(topic)
             || payload.len() > 1024 * 1024
             || key.is_some_and(|k| k.len() > 1024 * 1024)
         {

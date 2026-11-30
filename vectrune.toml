@@ -3,8 +3,17 @@ version = 1
 [package]
 name = "vectrune-kafka"
 version = "0.1.0"
-description = "Non-operational Kafka connector ABI prototype"
+description = "Experimental Vectrune Kafka producer and consumer package"
 license = "MIT"
 repository = "https://github.com/davethomas11/vectrune-kafka"
 readme = "README.md"
 keywords = ["kafka", "prototype"]
+
+[native]
+owner = "kafka"
+actions = ["kafka.publish"]
+sources = ["KafkaConsumer"]
+
+[native.sections]
+Kafka = "producer"
+KafkaConsumer = "consumer"

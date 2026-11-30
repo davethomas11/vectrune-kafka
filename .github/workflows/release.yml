@@ -1,0 +1,82 @@
+name: Connector release artifacts
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/package_release.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            library: libvectrune_kafka.so
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            library: libvectrune_kafka.dylib
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            library: libvectrune_kafka.dylib
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            library: vectrune_kafka.dll
+    env:
+      TARGET: ${{ matrix.target }}
+      VECTRUNE_KAFKA_LIBRARY: target/${{ matrix.target }}/release/${{ matrix.library }}
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build release library
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Exercise release library ABI
+        run: python tests/abi_smoke.py
+      - name: Package release archive
+        run: python scripts/package_release.py --target "$TARGET" --library "$VECTRUNE_KAFKA_LIBRARY" --output dist --tag "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connector-${{ matrix.target }}
+          path: dist/vectrune-kafka-*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: connector-*
+          path: dist
+          merge-multiple: true
+      - name: Publish archives and checksums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes -- *.tar.gz *.zip SHA256SUMS
