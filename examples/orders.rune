@@ -1,0 +1,63 @@
+import "pkg:kafka"
+
+@App
+name = Orders API
+type = REST
+host = 127.0.0.1
+port = 3000
+
+@Kafka/orders
+security = plaintext
+bootstrap_servers = "127.0.0.1:19092"
+delivery_timeout_ms = 10000
+
+@Schema/Order
+id = number
+name = string
+email = string
+skus = [Sku]
+
+@Schema/Sku
+id = number
+price = number
+amount = number
+
+@Route/POST /orders
+run:
+    verify body as Order into order
+    key = to-string order.id
+    payload = to-string order
+
+    event = {
+        topic: "orders",
+        key: key,
+        payload: payload
+    }
+
+    receipt = kafka.publish orders event
+    respond 201 receipt
+
+@Route/POST /ordersAsync
+run:
+    verify body as Order into order
+    key = to-string order.id
+    payload = to-string order
+
+    event = {
+        topic: "orders",
+        key: key,
+        payload: payload
+    }
+
+    queueId = background.orderToKafka queue event
+    respond 202 { queued: true, queueId: queueId }
+
+@Route/GET /ordersAsync/status/{queueId}
+run:
+    status = background.orderToKafka status path.params.queueId
+    respond 200 status
+
+@BackgroundJob/orderToKafka
+mode = receiver
+onreceive(event):
+    kafka.publish orders event
