@@ -1,5 +1,7 @@
 # Vectrune Kafka prototype
 
+[How to use](https://davethomas11.github.io/vectrune-kafka/) · [Rune-Web source](docs/usage.rune)
+
 This experimental package adds `@Kafka`, `kafka.publish`, and
 `@KafkaConsumer` to native Vectrune REST applications. Import it as
 `pkg:kafka` and approve a reviewed local build of the connector. Use an
@@ -106,6 +108,31 @@ using a stable application identifier or the topic, partition, and offset.
 A failed commit can leave the outcome uncertain and stops consumption.
 Use an updated Vectrune build with native source support and approve the new
 library digest when moving from the producer-only build.
+
+## Observe a topic
+
+From a project with this connector installed under the alias `kafka`, build
+and approve the matching native library. Use a Vectrune CLI with native
+package tool support.
+
+```sh
+vectrune kafka --observe-topic orders --host 127.0.0.1:19092 --security plaintext
+```
+
+The CLI prints a loopback URL and opens the Rune-Web observer in your browser.
+The live panel follows new records across the topic's partitions and keeps the
+eight latest arrivals. It uses WebSocket updates and highlights new cards.
+Use query results beside it to inspect retained offsets, including records
+published before the observer started.
+Pass `--no-browser` to print the URL alone. Query a partition with a numeric
+start offset, `earliest`, or `latest`. The latest query starts near the end
+of the retained offset range. Each query returns up to 100 records. The page
+shows offsets, keys, timestamps, and payload previews, including tombstones.
+Previews are limited to the first 2 KiB of each field and replace non-UTF-8
+bytes. The observer reads with a manually assigned partition and never
+commits consumer offsets. The live feed starts at the end of each partition
+and resumes from the end when it has to reassign. Query retained offsets to
+inspect earlier records. Ctrl-C stops the observer.
 
 ## Experimental ABI
 

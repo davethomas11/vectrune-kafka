@@ -80,9 +80,9 @@ class AbiSmoke(unittest.TestCase):
             })
             status, body = self.invoke(instance, b'{"version":1,"action":"extension.describe","input":null}')
             self.assertEqual((status, body), (0, {
-                "version": 1, "owner": "kafka", "sections": ["Kafka", "KafkaConsumer"],
-                "sources": ["KafkaConsumer"],
-                "actions": ["kafka.publish"], "execution": 1,
+                "version": 1, "owner": "kafka", "sections": ["Kafka", "KafkaConsumer", "KafkaObserver"],
+                "sources": ["KafkaConsumer", "KafkaObserver"],
+                "actions": ["kafka.publish", "kafka.observe"], "execution": 1,
             }))
             request = json.dumps({
                 "version": 1, "action": "extension.execute",

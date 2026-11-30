@@ -5,8 +5,10 @@ use serde_json::{json, Value};
 use std::{ffi::c_void, panic::catch_unwind, ptr, slice};
 
 mod consumer;
+mod observer;
 pub mod producer;
 use consumer::{ConsumerConfig, PlaintextConsumer, ReceiveError};
+use observer::{Observer, ObserverConfig, Query};
 use producer::{PlaintextProducer, SendError};
 
 const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
@@ -31,6 +33,7 @@ pub struct Buffer {
 struct Instance {
     producer: Option<PlaintextProducer>,
     consumer: Option<PlaintextConsumer>,
+    observer: Option<Observer>,
     poisoned: bool,
 }
 
@@ -39,6 +42,7 @@ struct Instance {
 struct Config {
     producer: Option<ProducerConfig>,
     consumer: Option<ConsumerConfig>,
+    observer: Option<ObserverConfig>,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +105,12 @@ fn receive(instance: &mut Instance, acknowledge: bool) -> (i32, Vec<u8>) {
     if instance.poisoned {
         return (INTERNAL, INTERNAL_JSON.to_vec());
     }
+    if let Some(observer) = instance.observer.as_mut() {
+        return match observer.receive(acknowledge) {
+            Ok(event) => (0, event.to_string().into_bytes()),
+            Err(error) => (INVALID, json!({"error":error}).to_string().into_bytes()),
+        };
+    }
     let Some(consumer) = instance.consumer.as_mut() else {
         return (
             UNAVAILABLE,
@@ -162,6 +172,22 @@ fn execute(instance: &mut Instance, input: Value) -> (i32, Vec<u8>) {
     let Ok(request) = serde_json::from_value::<Execute>(input) else {
         return (INVALID, INVALID_JSON.to_vec());
     };
+    if request.action == "kafka.observe" {
+        let Some(observer) = instance.observer.as_ref().filter(|_| !instance.poisoned) else {
+            return (0, br#"{"outcome":"failed"}"#.to_vec());
+        };
+        let result = match serde_json::from_value::<Query>(request.input) {
+            Ok(query) => observer.query(query),
+            Err(_) => Err("Invalid observer query."),
+        };
+        let result = result.unwrap_or_else(|error| json!({"error":error}));
+        return (
+            0,
+            json!({"outcome":"acknowledged","result":result})
+                .to_string()
+                .into_bytes(),
+        );
+    }
     if request.action != "kafka.publish" {
         return (INVALID, INVALID_JSON.to_vec());
     }
@@ -234,10 +260,26 @@ pub unsafe extern "C" fn vectrune_extension_create(
                 return INVALID;
             }
         };
-        if config.producer.is_some() && config.consumer.is_some() {
+        if [
+            config.producer.is_some(),
+            config.consumer.is_some(),
+            config.observer.is_some(),
+        ]
+        .into_iter()
+        .filter(|configured| *configured)
+        .count()
+            > 1
+        {
             response(out, INVALID_JSON);
             return INVALID;
         }
+        let observer = match config.observer.map(Observer::new).transpose() {
+            Ok(observer) => observer,
+            Err(_) => {
+                response(out, INVALID_JSON);
+                return INVALID;
+            }
+        };
         let consumer = match config.consumer.map(PlaintextConsumer::new).transpose() {
             Ok(consumer) => consumer,
             Err(ReceiveError::InvalidConfig) => {
@@ -271,6 +313,7 @@ pub unsafe extern "C" fn vectrune_extension_create(
         *instance = Box::into_raw(Box::new(Instance {
             producer,
             consumer,
+            observer,
             poisoned: false,
         }))
         .cast();
@@ -312,7 +355,7 @@ pub unsafe extern "C" fn vectrune_extension_invoke(
                 match (request.action.as_str(), request.input) {
                     ("extension.describe", Value::Null) => (
                         0,
-                        br#"{"version":1,"owner":"kafka","sections":["Kafka","KafkaConsumer"],"actions":["kafka.publish"],"sources":["KafkaConsumer"],"execution":1}"#.to_vec(),
+                        br#"{"version":1,"owner":"kafka","sections":["Kafka","KafkaConsumer","KafkaObserver"],"actions":["kafka.publish","kafka.observe"],"sources":["KafkaConsumer","KafkaObserver"],"execution":1}"#.to_vec(),
                     ),
                     ("extension.execute", input) => execute(instance, input),
                     ("extension.poll", Value::Null) => receive(instance, false),

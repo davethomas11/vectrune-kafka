@@ -11,9 +11,20 @@ keywords = ["kafka", "prototype"]
 
 [native]
 owner = "kafka"
-actions = ["kafka.publish"]
-sources = ["KafkaConsumer"]
+actions = ["kafka.publish", "kafka.observe"]
+sources = ["KafkaConsumer", "KafkaObserver"]
 
 [native.sections]
 Kafka = "producer"
 KafkaConsumer = "consumer"
+KafkaObserver = "observer"
+
+[native.tool]
+entrypoint = "tools/observer.rune"
+section = "KafkaObserver/browser"
+description = "Open a local, read-only Kafka topic observer"
+
+[native.tool.options]
+observe-topic = "topic"
+host = "bootstrap_servers"
+security = "security"

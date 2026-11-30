@@ -1,0 +1,123 @@
+#!RUNE
+
+@App
+name = Vectrune Kafka usage guide
+type = REST
+
+@Frontend
+type = rune-web
+path = %ROOT%
+page = usage
+
+@Page/usage
+title = Vectrune Kafka — How to use
+style = usage
+view:
+    main:
+        h1 "Vectrune Kafka"
+        p .lead "Publish and consume records from a plaintext Kafka broker in native Rune REST apps."
+        nav aria-label="Project links":
+            a href=https://vectrune.com/artifacts/ "Add-on catalog"
+            a href=https://github.com/davethomas11/vectrune-kafka/releases "Release downloads"
+            a href=https://github.com/davethomas11/vectrune-kafka/tree/main/examples "Runnable examples"
+        section:
+            h2 "Install and approve"
+            p "Use a Vectrune build with native package and catalog support. Run these commands from your project. Replace LIBRARY with the path to the matching shared library from the release archive."
+            pre:
+                code "vectrune deps add kafka"
+                code "vectrune native approve kafka LIBRARY"
+            p "Native approval is available on macOS and Linux. To pin the verified library digest in scripts, pass --sha256 DIGEST."
+        section:
+            h2 "Rune import"
+            pre:
+                code "import \"pkg:kafka\""
+            p "This import enables the native declarations. The repository also provides examples/orders.rune and examples/consume_orders.rune as standalone apps."
+        section:
+            h2 "Sections"
+            dl:
+                dt:
+                    code "@Kafka/<instance>"
+                dd "Creates a producer. Set security to plaintext, bootstrap_servers to your broker, and optionally delivery_timeout_ms."
+                dt:
+                    code "@KafkaConsumer/<instance>"
+                dd "Reads a topic into a core receiver job. Set security, bootstrap_servers, topic, group_id, offset_reset, and receiver. A successful handler allows the connector to acknowledge the offset."
+            pre:
+                code "@Kafka/orders"
+                code "security = plaintext"
+                code "bootstrap_servers = \"127.0.0.1:19092\""
+                code "delivery_timeout_ms = 10000"
+        section:
+            h2 "Package commands"
+            dl:
+                dt:
+                    code "receipt = kafka.publish orders event"
+                dd "Publishes an object containing topic, payload, and an optional key. A successful receipt contains the partition and offset."
+            pre:
+                code "@Route/POST /events"
+                code "run:"
+                code "    event = parse-json body"
+                code "    receipt = kafka.publish orders event"
+                code "    respond 201 receipt"
+        section:
+            h2 "Topic observer preview"
+            p .notice "The observer requires a connector revision with the observer tool, its matching native library, and a Vectrune build with package-tool support. The v0.1.0 catalog release provides publishing and consuming."
+            pre:
+                code "vectrune kafka --observe-topic orders --host 127.0.0.1:19092 --security plaintext"
+            p "Use --no-browser to print the local URL. The live WebSocket view follows new arrivals, and the offset query shows retained records. The observer never commits consumer offsets."
+            dl:
+                dt:
+                    code "@KafkaObserver/<instance>"
+                dd "Configures a read-only observer with security, bootstrap_servers, topic, and receiver. The CLI tool supplies the source-bound receiver."
+                dt:
+                    code "result = kafka.observe browser query"
+                dd "Reads one partition. Use string values for partition, offset and limit. Offset accepts earliest, latest, or a numeric offset; limit is 1 to 100."
+
+@Style/usage
+rules:
+    body:
+        margin = 0
+        background = #f2f7f5
+        color = #18373c
+        font-family = system-ui, sans-serif
+        line-height = 1.6
+    main:
+        max-width = 48rem
+        margin = 0 auto
+        padding = 2.5rem 1rem
+    h1:
+        margin = 0
+        font-size = clamp(2rem, 5vw, 3.25rem)
+        line-height = 1.15
+    h2:
+        margin-top = 0
+        line-height = 1.25
+    .lead:
+        font-size = 1.15rem
+    nav:
+        display = flex
+        flex-wrap = wrap
+        gap = 0.5rem 1.25rem
+        margin-bottom = 1.5rem
+    a:
+        color = #215d62
+    section:
+        padding = clamp(1rem, 3vw, 1.5rem)
+        background = #ffffff
+        border = 1px solid #d5e4df
+        border-radius = 0.8rem
+        margin-bottom = 1rem
+    pre:
+        padding = 0.85rem 1rem
+        background = #18373c
+        color = #ffffff
+        border-radius = 0.5rem
+        overflow-x = auto
+    pre code:
+        display = block
+        min-height = 1.6em
+    dd:
+        margin = 0 0 1rem
+    .notice:
+        padding = 0.65rem 0.85rem
+        background = #edf4eb
+        border-left = 4px solid #3c7664

@@ -40,6 +40,7 @@ def package(target: str, library: Path, output: Path, tag: str) -> Path:
         for source in (ROOT / "README.md", ROOT / "LICENSE", ROOT / "vectrune.toml", library):
             shutil.copy2(source, bundle / source.name)
         shutil.copytree(ROOT / "examples", bundle / "examples")
+        shutil.copytree(ROOT / "tools", bundle / "tools")
         with (bundle / name).open("rb") as artifact:
             digest = hashlib.file_digest(artifact, "sha256").hexdigest()
         (bundle / "SHA256SUMS").write_text(f"{digest}  {name}\n", encoding="utf-8")

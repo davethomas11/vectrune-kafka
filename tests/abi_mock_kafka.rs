@@ -86,7 +86,7 @@ fn abi_acknowledgements_match_mock_broker_records() {
         instance.invoke("extension.describe", Value::Null),
         (
             0,
-            json!({"version":1,"owner":"kafka","sections":["Kafka","KafkaConsumer"],"actions":["kafka.publish"],"sources":["KafkaConsumer"],"execution":1})
+            json!({"version":1,"owner":"kafka","sections":["Kafka","KafkaConsumer","KafkaObserver"],"actions":["kafka.publish","kafka.observe"],"sources":["KafkaConsumer", "KafkaObserver"],"execution":1})
         )
     );
     let inputs = [
@@ -305,4 +305,99 @@ fn real_broker_consumer_replay_and_commit() {
     let bootstrap = std::env::var("VECTRUNE_KAFKA_TEST_BOOTSTRAP").unwrap();
     let topic = std::env::var("VECTRUNE_KAFKA_CONSUMER_TEST_TOPIC").unwrap();
     check_consumer_replay(&bootstrap, &topic);
+}
+
+#[test]
+fn observes_bounded_offset_ranges_repeatedly() {
+    let cluster = MockCluster::new(1).unwrap();
+    cluster.create_topic("observations", 1, 1).unwrap();
+    let mut producer = AbiInstance::new(&cluster.bootstrap_servers());
+    for payload in ["first", "second", "third"] {
+        let (status, _) = producer.invoke(
+            "kafka.publish",
+            json!({"topic":"observations","key":"key","payload":payload}),
+        );
+        assert_eq!(status, 0);
+    }
+    let mut observer = AbiInstance::create(json!({"observer": {
+        "security": "plaintext",
+        "bootstrap_servers": cluster.bootstrap_servers(),
+        "topic": "observations"
+    }}));
+    let mut query = |partition: &str, offset: &str, limit: &str| {
+        let (status, body) = observer.invoke(
+            "extension.execute",
+            json!({
+                "action": "kafka.observe",
+                "input": {"partition": partition, "offset": offset, "limit": limit}
+            }),
+        );
+        assert_eq!(status, 0, "{body}");
+        assert_eq!(body["outcome"], "acknowledged", "{body}");
+        body["result"].clone()
+    };
+    let latest = query("0", "latest", "2");
+    assert_eq!(latest["end"], "3");
+    assert_eq!(latest["records"].as_array().unwrap().len(), 2);
+    assert_eq!(latest["records"][0]["payload"], "second");
+    assert_eq!(latest["records"][1]["offset"], "2");
+    let first = query("0", "0", "1");
+    assert_eq!(first["records"][0]["payload"], "first");
+    assert_eq!(query("0", "earliest", "1"), first);
+    assert_eq!(query("0", "3", "1")["records"], json!([]));
+    assert!(query("1", "0", "1")["error"].is_string());
+    assert!(query("0", "0", "101")["error"].is_string());
+}
+
+#[test]
+fn live_observer_reports_new_records_without_replaying_history() {
+    let cluster = MockCluster::new(1).unwrap();
+    cluster.create_topic("live-events", 1, 1).unwrap();
+    let mut producer = AbiInstance::new(&cluster.bootstrap_servers());
+    let (status, _) = producer.invoke(
+        "kafka.publish",
+        json!({"topic":"live-events","payload":"old"}),
+    );
+    assert_eq!(status, 0);
+    let mut observer = AbiInstance::create(json!({"observer": {
+        "security": "plaintext",
+        "bootstrap_servers": cluster.bootstrap_servers(),
+        "topic": "live-events"
+    }}));
+    let (status, feed) = observer.invoke("extension.poll", Value::Null);
+    assert_eq!(status, 0, "{feed}");
+    assert_eq!(feed["event"]["count"], 0);
+    assert_eq!(
+        observer.invoke("extension.ack", Value::Null),
+        (0, Value::Null)
+    );
+
+    let (status, receipt) = producer.invoke(
+        "kafka.publish",
+        json!({"topic":"live-events","payload":"new"}),
+    );
+    assert_eq!(status, 0, "{receipt}");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let (status, feed) = observer.invoke("extension.poll", Value::Null);
+        assert_eq!(status, 0, "{feed}");
+        if !feed.is_null() {
+            assert_eq!(
+                observer.invoke("extension.ack", Value::Null),
+                (0, Value::Null)
+            );
+            if feed["event"]["count"] == 1 {
+                assert_eq!(feed["event"]["arrivals"], 1);
+                assert_eq!(feed["event"]["records"].as_array().unwrap().len(), 1);
+                assert_eq!(feed["event"]["records"][0]["offset"], "1");
+                assert_eq!(feed["event"]["records"][0]["payload"], "new");
+                break;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "live record did not arrive"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
