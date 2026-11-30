@@ -1,0 +1,277 @@
+@App
+name = Kafka topic observer
+type = REST
+not_found_page = false
+
+@KafkaObserver/browser
+receiver = liveObserver
+
+@BackgroundJob/liveObserver
+mode = receiver
+onreceive(feed):
+    notification = { type: "memory_update", key: "live_feed", value: feed }
+    ws.broadcast /observer-live notification
+
+@Websocket/observer-live
+
+@Frontend
+type = rune-web
+path = %ROOT%
+page = observer
+reactivity = websocket
+endpoint = /observer-live
+
+@Route/GET /api/events/{partition}/{offset}/{limit}
+run:
+    query = {
+        partition: path.params.partition,
+        offset: path.params.offset,
+        limit: path.params.limit
+    }
+    result = kafka.observe browser query
+    respond 200 result
+
+@Logic/observer
+state:
+    topic = ""
+    partition = "0"
+    offset = "latest"
+    limit = "25"
+    records = []
+    loading = false
+    error = ""
+    range = ""
+    status = ""
+    live_feed = { status: "Connecting to Kafka…", count: 0, arrivals: 0, records: [] }
+    arrival_css = "@keyframes observer-arrival { from { opacity: .35; transform: translateY(-12px); border-color: #6ee7cf; background: #203c40; } to { opacity: 1; transform: translateY(0); border-color: #304159; background: #151f31; } } @media (prefers-reduced-motion: reduce) { .live-record.arrived { animation: none; } }"
+action start:
+    call query partition, offset, limit
+action query(selectedPartition, selectedOffset, selectedLimit):
+    partition = selectedPartition
+    offset = selectedOffset
+    limit = selectedLimit
+    loading = true
+    live_feed.arrivals = 0
+    error = ""
+    status = "Reading records…"
+    range = ""
+    records = []
+    url = "/api/events/" + url_encode(partition) + "/" + url_encode(offset) + "/" + url_encode(limit)
+    result = fetch-json url catch requestFailed
+    loading = false
+    if result.error:
+        error = result.error
+        status = ""
+    if !result.error:
+        topic = result.topic
+        records = result.records
+        range = "Retained offsets " + result.earliest + " to " + result.end + " (exclusive)"
+        status = "Showing " + records.length + " · partition " + partition
+        if result.timed_out:
+            status = status + " · read timed out"
+action requestFailed(failure):
+    loading = false
+    error = "The observer could not complete the request."
+    status = ""
+
+@Page/observer
+title = Kafka topic observer
+style = observer
+logic = observer
+on_mount = start
+view:
+    main .shell:
+        style rune-text=arrival_css
+        header:
+            h1 "Kafka topic observer"
+            if topic:
+                p .topic "Topic {topic}"
+        section .controls:
+            div .field:
+                label for=partition "Partition"
+                input #partition .partition-input type=number min=0 step=1 value="{partition}" data-preserve-draft=true
+            div .field:
+                label for=offset "Start offset"
+                input #offset .offset-input type=text value="{offset}" data-preserve-draft=true placeholder="latest"
+                small "Use earliest, latest, or an offset."
+            div .field:
+                label for=limit "Limit"
+                input #limit .limit-input type=number min=1 max=100 step=1 value="{limit}" data-preserve-draft=true
+            button type=button disabled="{loading}" click="query(@partition-input.value, @offset-input.value, @limit-input.value)" "Query topic"
+        section .workspace:
+            section .live-panel:
+                div .panel-title:
+                    h2 "Live arrivals"
+                    span .live-count aria-live=polite "Received {live_feed.count}"
+                p .status rune-text=live_feed.status
+                if live_feed.records.length == 0:
+                    p .empty "New records will appear here."
+                div .record-list:
+                    for record, index in live_feed.records:
+                        article class="{index < live_feed.arrivals ? 'record live-record arrived' : 'record live-record'}":
+                            div .metadata:
+                                h3 "Offset {record.offset}"
+                                span "Partition {record.partition}"
+                            if record.key != null:
+                                p .key:
+                                    span "Key · "
+                                    span rune-text=record.key
+                            if record.payload == null:
+                                p .key "Payload · tombstone"
+                            if record.payload != null:
+                                pre rune-text=record.payload
+                            if record.preview:
+                                p .range "Preview · truncated or non-UTF-8 bytes"
+            section .history-panel:
+                h2 "Query results"
+                if error:
+                    p .error role=alert "{error}"
+                p .status aria-live=polite "{status}"
+                if range:
+                    p .range "{range}"
+                for record in records:
+                    article .record:
+                        div .metadata:
+                            h2 "Offset {record.offset}"
+                            span "Partition {record.partition}"
+                            if record.timestamp:
+                                span "Timestamp (ms) {record.timestamp}"
+                        if record.key == null:
+                            p .key "Key · null"
+                        if record.key != null:
+                            p .key:
+                                span "Key · "
+                                span rune-text=record.key
+                        if record.payload == null:
+                            p .key "Payload · tombstone"
+                        if record.payload != null:
+                            pre rune-text=record.payload
+                        if record.preview:
+                            p .range "Preview · truncated or non-UTF-8 bytes"
+
+@Style/observer
+rules:
+    *:
+        box-sizing = border-box
+    body:
+        margin = 0
+        color = #e7edf8
+        background = #0c1320
+        font-family = system-ui, sans-serif
+        line-height = 1.5
+    .shell:
+        max-width = 1060px
+        padding = 2.5rem clamp(1rem, 4vw, 2.5rem)
+        margin = 0 auto
+    h1:
+        font-size = clamp(1.7rem, 5vw, 2.5rem)
+        letter-spacing = -0.04em
+        margin = 0
+    .topic:
+        color = #6ee7cf
+        margin = 0.5rem 0 0
+        overflow-wrap = anywhere
+    .controls:
+        margin-top = 1.5rem
+        display = flex
+        flex-wrap = wrap
+        align-items = start
+        gap = 1rem
+        padding = 1.1rem
+        background = #151f31
+        border = 1px solid #304159
+        border-radius = 0.75rem
+    .field:
+        display = flex
+        flex-direction = column
+        gap = 0.35rem
+        min-width = 0
+    .field label:
+        font-weight = 650
+    small, .range, .status, .key, .metadata span:
+        color = #aab9d0
+        overflow-wrap = anywhere
+    input, button:
+        min-height = 2.65rem
+        font = inherit
+        border-radius = 0.45rem
+        padding = 0.45rem 0.7rem
+    input:
+        width = 7rem
+        background = #0c1320
+        color = #e7edf8
+        border = 1px solid #415575
+    .offset-input:
+        width = 13rem
+        max-width = 100%
+    button:
+        margin-top = 1.85rem
+        border = 0
+        font-weight = 700
+        color = #0c1320
+        background = #6ee7cf
+        cursor = pointer
+    button:disabled:
+        opacity = 0.6
+        cursor = wait
+    input:focus-visible, button:focus-visible:
+        outline = 2px solid #b4f9e9
+        outline-offset = 3px
+    .error:
+        color = #ffb5aa
+    .workspace:
+        margin-top = 1.7rem
+        display = grid
+        grid-template-columns = repeat(auto-fit, minmax(min(100%, 26rem), 1fr))
+        align-items = start
+        gap = 1.6rem
+    .workspace section:
+        min-width = 0
+    .panel-title:
+        display = flex
+        justify-content = space-between
+        align-items = baseline
+        gap = .5rem
+    .live-count:
+        color = #6ee7cf
+        font-size = .85rem
+        white-space = nowrap
+    .empty:
+        border = 1px dashed #304159
+        border-radius = .6rem
+        padding = 1rem
+        color = #aab9d0
+    .record-list:
+        display = grid
+        gap = .65rem
+        max-height = 65vh
+        overflow = auto
+        padding = 0 .25rem .25rem
+    .live-record:
+        margin-top = 0
+    .live-record.arrived:
+        animation = observer-arrival 700ms ease-out both
+    h3:
+        margin = 0
+        font-size = 1.05rem
+    .record:
+        margin-top = 0.8rem
+        padding = 1rem
+        background = #151f31
+        border = 1px solid #304159
+        border-radius = 0.6rem
+    .metadata:
+        display = flex
+        gap = 0.75rem
+        flex-wrap = wrap
+        align-items = baseline
+    h2:
+        margin = 0
+        font-size = 1.05rem
+    pre:
+        margin = 0
+        border-radius = 0.4rem
+        background = #0c1320
+        padding = 0.75rem
+        white-space = pre-wrap
+        overflow-wrap = anywhere
