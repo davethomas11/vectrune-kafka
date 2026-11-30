@@ -59,8 +59,8 @@ view:
                 code "    receipt = kafka.publish orders event"
                 code "    respond 201 receipt"
         section:
-            h2 "Topic observer preview"
-            p .notice "The observer requires a connector revision with the observer tool, its matching native library, and a Vectrune build with package-tool support. The v0.1.0 catalog release provides publishing and consuming."
+            h2 "Topic observer"
+            p .notice "The observer is available in Kafka v0.2.0 with Vectrune v0.3.14 and its matching native library. Install the exact connector version with --version 0.2.0 once it is in the catalog."
             pre:
                 code "vectrune kafka --observe-topic orders --host 127.0.0.1:19092 --security plaintext"
             p "Use --no-browser to print the local URL. The live WebSocket view follows new arrivals, and the offset query shows retained records. The observer never commits consumer offsets."

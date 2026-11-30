@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/package_release.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'vectrune.toml'
   workflow_dispatch:
 
 permissions:
@@ -80,3 +83,28 @@ jobs:
         run: |
           sha256sum -- *.tar.gz *.zip > SHA256SUMS
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes -- *.tar.gz *.zip SHA256SUMS
+
+  catalog:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: davethomas11/vectrune
+          ref: main
+          persist-credentials: false
+      - name: Open catalog pull request
+        env:
+          GH_TOKEN: ${{ secrets.VECTRUNE_CATALOG_TOKEN }}
+          CATALOG_FORK: ${{ vars.VECTRUNE_CATALOG_FORK }}
+          PROMOTE: ${{ vars.VECTRUNE_CATALOG_PROMOTE }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Catalog submission is disabled. Set the VECTRUNE_CATALOG_TOKEN repository secret."
+            exit 0
+          fi
+          args=(--package kafka --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME")
+          if [ -n "$CATALOG_FORK" ]; then args+=(--fork "$CATALOG_FORK"); fi
+          if [ "$PROMOTE" = true ]; then args+=(--promote); fi
+          python3 teaching_website/submit_catalog_release.py "${args[@]}"
