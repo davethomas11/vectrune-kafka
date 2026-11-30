@@ -28,7 +28,9 @@ A version tag matching both manifests triggers the release workflow. It
 packages Linux x86-64, Apple Silicon and Intel macOS, and Windows x86-64
 libraries. Each archive contains the library, examples, manifest, and its
 library SHA-256. The GitHub Release includes a separate `SHA256SUMS` for
-the archives. Match the downloaded build to the installed package revision
+the archives. The release then runs Vectrune’s catalog submission tool
+if `VECTRUNE_CATALOG_TOKEN` is configured. The proposed catalog change is
+reviewed before it becomes available by short name. Match the downloaded build to the installed package revision
 and use the extracted library's digest for `vectrune native approve`.
 Vectrune's native approval currently runs on macOS and Linux.
 
@@ -111,11 +113,13 @@ library digest when moving from the producer-only build.
 
 ## Observe a topic
 
-From a project with this connector installed under the alias `kafka`, build
-and approve the matching native library. Use a Vectrune CLI with native
-package tool support.
+The observer ships in Kafka v0.2.0 and requires Vectrune v0.3.14 with
+native package-tool support. From the consuming project, install version
+0.2.0 and approve the matching shared library from the release archive.
 
 ```sh
+vectrune deps add kafka --version 0.2.0
+vectrune native approve kafka LIBRARY
 vectrune kafka --observe-topic orders --host 127.0.0.1:19092 --security plaintext
 ```
 
