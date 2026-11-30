@@ -1,5 +1,7 @@
 # Vectrune Kafka prototype
 
+[How to use](https://davethomas11.github.io/vectrune-kafka/) · [Rune-Web source](docs/usage.rune)
+
 This experimental package adds `@Kafka`, `kafka.publish`, and
 `@KafkaConsumer` to native Vectrune REST applications. Import it as
 `pkg:kafka` and approve a reviewed local build of the connector. Use an
